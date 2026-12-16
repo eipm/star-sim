@@ -17,7 +17,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 import anthropic
-from anthropic.types import Message
 
 from star_sim.env import RobotEnv
 from star_sim.plate_map import Compound, WellContents, mix_contents
@@ -327,28 +326,64 @@ class AgentResponse:
         return not self.tool_uses
 
 
+# Claude 5-generation models think on every turn (it can't be disabled);
+# request readable summaries so the UI's "Thinking…" panel has something to show
+# instead of a silent pause.
+_CLAUDE_ALWAYS_THINKING = ("claude-opus-5", "claude-sonnet-5", "claude-fable-5")
+# Models that accept server-side refusal fallbacks: if a safety classifier
+# declines a turn (e.g. a false positive on biology wording), the API retries it
+# on a substitute model inside the same call instead of ending the run.
+_CLAUDE_FALLBACK_MODELS = {"claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5",
+                           "claude-fable-5-1", "claude-fable-5-2"}
+
+
 class AnthropicClient:
     """Agent client backed by the Anthropic API."""
 
-    def __init__(self, goal: str, model: str = "claude-opus-4-8") -> None:
+    def __init__(self, goal: str, model: str = "claude-opus-5-5", fast_mode: bool = False) -> None:
         self._client = anthropic.AsyncAnthropic()
         self._model = model
+        # Effort sets how much the model deliberates; fast mode trades depth for speed.
+        self._effort = "low" if fast_mode else "high"
         self._messages: list[dict] = [{"role": "user", "content": goal}]
 
     async def complete(self, on_delta: Callable[[str, str], None] | None = None) -> AgentResponse:
-        async with self._client.messages.stream(
+        extra: dict = {}
+        if self._model.startswith(_CLAUDE_ALWAYS_THINKING):
+            extra["thinking"] = {"type": "adaptive", "display": "summarized"}
+        if self._model in _CLAUDE_FALLBACK_MODELS:
+            extra["betas"] = ["server-side-fallback-2026-07-01"]
+            extra["fallbacks"] = "default"
+        async with self._client.beta.messages.stream(
             model=self._model,
-            max_tokens=4096,
+            # Thinking counts toward max_tokens; streaming keeps a large cap safe.
+            max_tokens=64000,
             system=SYSTEM,
             tools=TOOLS,
             messages=self._messages,
+            output_config={"effort": self._effort},
+            **extra,
         ) as stream:
-            async for text in stream.text_stream:
-                if on_delta:
-                    on_delta("text", text)
-            response: Message = await stream.get_final_message()
+            async for event in stream:
+                if not on_delta or event.type != "content_block_delta":
+                    continue
+                if event.delta.type == "text_delta":
+                    on_delta("text", event.delta.text)
+                elif event.delta.type == "thinking_delta":
+                    on_delta("reasoning", event.delta.thinking)
+            response = await stream.get_final_message()
+        # Append the full content unchanged: thinking and fallback blocks must be
+        # sent back as-is on the next turn.
         self._messages.append({"role": "assistant", "content": response.content})
-        text = next((b.text for b in response.content if hasattr(b, "text") and b.text.strip()), None)
+        if response.stop_reason == "refusal":
+            category = getattr(response.stop_details, "category", None)
+            return AgentResponse(
+                text="The model declined this request"
+                     + (f" (safety category: {category})" if category else "")
+                     + ". Try rephrasing the experiment, or pick another model.",
+                tool_uses=[],
+            )
+        text = next((b.text for b in response.content if b.type == "text" and b.text.strip()), None)
         tool_uses = [
             (b.id, b.name, dict(b.input))
             for b in response.content if b.type == "tool_use"
@@ -518,7 +553,7 @@ class OpenAICompatClient:
         
         
 _PROVIDER_DEFAULTS: dict[str, dict] = {
-    "anthropic":  {"model": "claude-opus-4-8",     "base_url": None},
+    "anthropic":  {"model": "claude-opus-5-5",     "base_url": None},
     "groq":       {"model": "openai/gpt-oss-120b", "base_url": "https://api.groq.com/openai/v1"},
     "ollama":     {"model": "llama3.1:8b",          "base_url": "http://localhost:11434/v1"},
     "moonshot":   {"model": "kimi-k2.6", "base_url": "https://api.moonshot.ai/v1"},
@@ -532,7 +567,22 @@ _PROVIDER_ENV_KEYS: dict[str, str] = {
     "moonshot":      "MOONSHOT_API_KEY",
     "openrouter":    "OPENROUTER_API_KEY",
     "openai-compat": "OPENAI_API_KEY",
+    "gateway":       "LLM_GATEWAY_API_KEY",
 }
+
+
+def _gateway_settings() -> tuple[str, str]:
+    """Base URL and model for an OpenAI-compatible gateway (e.g. a LiteLLM
+    proxy), read from the environment at call time so a .env edit only needs
+    a server restart. Raises ValueError, which /run reports to the UI."""
+    missing = [k for k in ("LLM_GATEWAY_BASE_URL", "LLM_GATEWAY_API_KEY", "LLM_GATEWAY_MODEL")
+               if not os.environ.get(k)]
+    if missing:
+        raise ValueError(
+            "LLM gateway is not configured: set " + ", ".join(missing)
+            + " in .env, then restart the app."
+        )
+    return os.environ["LLM_GATEWAY_BASE_URL"], os.environ["LLM_GATEWAY_MODEL"]
 
 
 def build_client(
@@ -542,14 +592,16 @@ def build_client(
     base_url: str | None = None,
     fast_mode: bool = False,
 ) -> AnthropicClient | OpenAICompatClient:
-    defaults = _PROVIDER_DEFAULTS.get(provider, {"model": None, "base_url": None})
+    if provider == "gateway":
+        gw_url, gw_model = _gateway_settings()
+        defaults = {"model": gw_model, "base_url": gw_url}
+    else:
+        defaults = _PROVIDER_DEFAULTS.get(provider, {"model": None, "base_url": None})
     resolved_model = model or defaults["model"]
     resolved_url = base_url or defaults["base_url"]
 
     if provider == "anthropic":
-        if not resolved_model:
-            resolved_model = "claude-opus-4-8"
-        return AnthropicClient(goal=goal, model=resolved_model)
+        return AnthropicClient(goal=goal, model=resolved_model, fast_mode=fast_mode)
 
     # All other providers use the OpenAI-compatible client
     env_key = _PROVIDER_ENV_KEYS.get(provider, "OPENAI_API_KEY")

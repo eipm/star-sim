@@ -148,12 +148,18 @@ async def index():
 class RunRequest(BaseModel):
     goal: str
     provider: str = "groq"
+    model: str | None = None  # None -> the provider's default model
     fast_mode: bool = False
 
 
 @app.post("/run")
 async def start_run(req: RunRequest):
     """Start a new session: set up the env and run the first think()."""
+    try:
+        client = build_client(req.provider, req.goal, model=req.model, fast_mode=req.fast_mode)
+    except ValueError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+
     if _state.session is not None:
         await _state.cancel_active_task()
         await _state.teardown()
@@ -166,7 +172,7 @@ async def start_run(req: RunRequest):
 
     _state.session = AgentSession(
         env=_state.env,
-        client=build_client(req.provider, req.goal, fast_mode=req.fast_mode),
+        client=client,
     )
     
     print("\n[app] User goal: " + req.goal)

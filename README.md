@@ -14,22 +14,50 @@ Built as a safe testbed for AI-directed liquid-handling experiments.
 
 ## Install
 
+Requires Python 3.11+ (tested on 3.14). Install into a virtualenv:
+
 ```bash
-pip install --user -r requirements.txt
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+```
+
+If your system Python is older (macOS ships 3.9), let [uv](https://docs.astral.sh/uv/)
+fetch a newer one:
+
+```bash
+uv venv --python 3.14 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+```
+
+Then create a `.env` at the repo root with an API key for the model provider
+you'll use (`cp .env.example .env` gives you a template to fill in). The default
+model is Nemotron via OpenRouter:
+
+```bash
+OPENROUTER_API_KEY=...
+# or ANTHROPIC_API_KEY / GROQ_API_KEY / MOONSHOT_API_KEY / OPENAI_API_KEY
+```
+
+To use an OpenAI-compatible gateway (e.g. a LiteLLM proxy), set all three of these
+and choose **LLM gateway** in the model picker:
+
+```bash
+LLM_GATEWAY_BASE_URL=https://your-gateway.example.org
+LLM_GATEWAY_API_KEY=...
+LLM_GATEWAY_MODEL=...   # a model name the gateway offers; it must support tool calling
 ```
 
 ## Run
 
 ```bash
-# Launches the app 
-python app.py
+# Launches the app on port 8000 and opens a browser
+.venv/bin/python app.py
 ```
 
 ## Test
 
 ```bash
-pip install --user pytest pytest-asyncio
-pytest
+.venv/bin/python -m pytest
 ```
 
 ## Layout

@@ -1234,12 +1234,14 @@ async function submitPrompt() {
   updateLiveBtn();
   _compoundHues.clear();
 
-  const provider = document.getElementById('model-picker').value;
+  const picked = document.getElementById('model-picker').selectedOptions[0];
+  const provider = picked.value;
+  const model = picked.dataset.model || null;  // null -> provider default
   const fast_mode = document.getElementById('fast-mode-toggle').checked;
   const res = await fetch('/run', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ goal, provider, fast_mode }),
+    body: JSON.stringify({ goal, provider, model, fast_mode }),
   });
   if (!res.ok) {
     const data = await res.json();

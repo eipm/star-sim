@@ -80,3 +80,20 @@ async def test_failed_setup_closes_the_connection(monkeypatch):
     with pytest.raises(RobotModelMismatch, match="wrong robot"):
         await RobotEnv().setup()
     assert stopped
+
+
+def test_alignment_targets_follow_the_channel_pitch():
+    """`star_check.py align` puts channel i over row i of tip column 1."""
+    import importlib.util
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parent.parent / "scripts" / "star_check.py"
+    spec = importlib.util.spec_from_file_location("star_check", path)
+    star_check = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(star_check)
+
+    targets = star_check.tip_column_targets(build_deck("STAR"))
+    assert len(targets) == 8
+    assert len({round(t.x, 1) for t in targets}) == 1  # one column: same x
+    gaps = [round(a.y - b.y, 1) for a, b in zip(targets, targets[1:])]
+    assert gaps == [9.0] * 7  # back to front, at the 9 mm channel pitch

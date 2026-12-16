@@ -6,14 +6,14 @@ a safe testbed for AI-directed liquid-handling experiments.
 """
 
 from .channels import Move, SelectionError, pair, parse_selector, schedule
-from .deck import build_starlet_deck
+from .deck import build_deck
 from .env import RobotEnv
 from .lab import make_liquid_handler
 from .plate_map import Compound, PlateMap, WellContents
 from .tip_manager import OutOfTipsError, TipManager
 
 __all__ = [
-    "build_starlet_deck",
+    "build_deck",
     "make_liquid_handler",
     "RobotEnv",
     "TipManager",

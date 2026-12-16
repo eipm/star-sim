@@ -15,11 +15,13 @@ a worklist rather than a generated method.
 ## What exists today
 
 Setup: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`, then
-`.venv/bin/python app.py` / `.venv/bin/python -m pytest` (53 tests pass on Python
-3.14 / pylabrobot 0.2.1; `.venv/` is gitignored).
+`.venv/bin/python app.py` / `.venv/bin/python -m pytest` (62 tests pass on Python
+3.14 / pylabrobot 0.2.2; `.venv/` is gitignored).
 
 A FastAPI app with an SSE event stream, a three.js deck visualizer, and an LLM
-tool-calling agent driving a simulated STARlet. Run it with `python app.py`
+tool-calling agent driving a simulated STARlet or STAR (`ROBOT_MODEL` in `.env`,
+default STARLET; hardware mode refuses to start if the robot's firmware reports a
+different instrument size). Run it with `python app.py`
 (opens a browser on port 8000).
 
 ```
@@ -36,7 +38,7 @@ render.py         Walks the PyLabRobot deck into `geometry()`, records a frame
                   per step via `LiveCapture`, and inlines everything into
                   static/app.html.
 star_sim/
-  deck.py         build_starlet_deck() -> deck + named resource handles
+  deck.py         build_deck(model) -> deck + named resource handles
   lab.py          make_liquid_handler(use_hardware) -> ChatterBox sim or STAR
   env.py          RobotEnv: observe(), reset(), movement-listener hooks
   channels.py     well selectors + schedule() — the head-geometry rules
@@ -44,7 +46,8 @@ star_sim/
   tip_manager.py  per-tip allocation from the rack
   plate_map.py    compound/cell identity and concentration per well
 tests/            pytest; `pytest` at the repo root runs them. Only
-                  test_channels.py and test_primitives.py exist; nothing covers
+                  test_channels.py, test_primitives.py and test_lab.py
+                  exist; nothing covers
                   run_scripted(), agent dispatch, or app routes.
 _samples/         real Hamilton method exports (see below) — local only: removed
                   from git history and gitignored, but the Venus findings below

@@ -1,6 +1,7 @@
 # star-sim — Hamilton STAR digital twin
 
-A simulated Hamilton STARlet built on [PyLabRobot](https://docs.pylabrobot.org).
+A simulated Hamilton STARlet or STAR built on [PyLabRobot](https://docs.pylabrobot.org).
+Set `ROBOT_MODEL=STAR` in `.env` for a full-size STAR; the default is STARLET.
 The same protocol can run against a **simulated** robot (ChatterBox backend +
 browser visualizer) or the **physical** Hamilton STAR.
 Built as a safe testbed for AI-directed liquid-handling experiments.
@@ -64,7 +65,7 @@ LLM_GATEWAY_MODEL=...   # a model name the gateway offers; it must support tool 
 
 ```
 star_sim/
-  deck.py         build_starlet_deck() -> deck + named resource handles
+  deck.py         build_deck(model) -> deck + named resource handles
   lab.py          make_liquid_handler(use_hardware) -> sim or STAR backend
   env.py          observe() -> current machine state, useful for agent entry points
   channels.py     well selectors + schedule() -> the 8-channel head's geometry rules

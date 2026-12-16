@@ -19,6 +19,7 @@ Use as an async context manager::
 
 from __future__ import annotations
 
+import contextlib
 from typing import Callable
 
 from .deck import DeckLayout
@@ -63,7 +64,15 @@ class RobotEnv:
         )
         self.tips = TipManager(self.layout.tip_rack)
         self.plate_map = PlateMap()
-        await self.lh.setup()
+        try:
+            await self.lh.setup()
+        except BaseException:
+            # A failed hardware setup can leave the USB connection open, which
+            # would block the next attempt (and usbipd detach). Close it, but
+            # report the original error, not one from closing a half-open link.
+            with contextlib.suppress(Exception):
+                await self.lh.stop()
+            raise
 
     async def teardown(self) -> None:
         await self.lh.stop()

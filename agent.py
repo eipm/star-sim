@@ -160,7 +160,7 @@ TOOLS: list[dict] = [
 SYSTEM = """\
 Always respond in English.
 
-You are controlling a Hamilton STARlet liquid-handling robot through a digital twin.
+You are controlling a Hamilton STAR-family liquid-handling robot through a digital twin.
 
 DECK LAYOUT
   source_plate  96-well deep-well plate, 12 cols x 8 rows (A-H). 2000 µL max per well.

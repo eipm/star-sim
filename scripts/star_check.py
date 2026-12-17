@@ -5,7 +5,7 @@ PC: `usbipd attach --wsl --busid <BUSID>` first) and Venus closed:
 
     .venv/bin/python scripts/star_check.py probe    # reads state; nothing moves
     .venv/bin/python scripts/star_check.py connect  # initialises: channels lift, arms park
-    .venv/bin/python scripts/star_check.py align    # channels hover over tip column 1
+    .venv/bin/python scripts/star_check.py align    # channels hover over tips, then each plate
 
 Run them in that order. Each one stops if the previous kind of problem shows up:
 `connect` and `align` refuse to start if ROBOT_MODEL (from .env) does not match
@@ -35,10 +35,13 @@ from star_sim.lab import resolve_robot_model  # noqa: E402
 ROWS = "ABCDEFGH"
 
 
+def column_targets(resource, column: int = 1) -> list[Coordinate]:
+    """Top-centre of each item in `column`, back row (A) first: one per channel."""
+    return [resource.get_item(f"{row}{column}").get_absolute_location("c", "c", "t") for row in ROWS]
+
+
 def tip_column_targets(layout: DeckLayout, column: int = 1) -> list[Coordinate]:
-    """Top-centre of each tip spot in `column`, back row (A) first: one per channel."""
-    rack = layout.tip_rack
-    return [rack.get_item(f"{row}{column}").get_absolute_location("c", "c", "t") for row in ROWS]
+    return column_targets(layout.tip_rack, column)
 
 
 async def probe() -> None:
@@ -86,7 +89,8 @@ async def connect() -> None:
 
 
 async def align() -> None:
-    """Hold all channels at their highest position over tip column 1, then wait.
+    """Hold all channels at their highest position over column 1 of the tip rack,
+    then the source plate, then the destination plate, waiting at each.
 
     Never lowers a channel or picks up a tip: if the deck model is off, the
     channels end up visibly beside the column rather than in it.
@@ -95,14 +99,24 @@ async def align() -> None:
     await env.setup()
     try:
         b = env.lh.backend
-        targets = tip_column_targets(env.layout)
-        for row, c in zip(ROWS, targets):
-            print(f"  {row}1: x={c.x:.1f} y={c.y:.1f} mm")
-        await b.move_all_channels_in_z_safety()
-        await b.position_channels_in_y_direction({i: round(c.y, 1) for i, c in enumerate(targets)})
-        await b.move_channel_x(0, round(targets[0].x, 1))
-        input("Channels should be centred above tips A1-H1. Look from the front and the side, "
-              "then press Enter to disconnect. ")
+        stops = [
+            ("tip rack", env.layout.tip_rack),
+            ("source plate", env.layout.source_plate),
+            ("destination plate", env.layout.dest_plate),
+        ]
+        for i, (label, resource) in enumerate(stops):
+            targets = column_targets(resource)
+            print(f"\n{label} ({resource.model}), column 1:")
+            for row, c in zip(ROWS, targets):
+                print(f"  {row}1: x={c.x:.1f} y={c.y:.1f} mm")
+            await b.move_all_channels_in_z_safety()
+            await b.position_channels_in_y_direction(
+                {ch: round(c.y, 1) for ch, c in enumerate(targets)}, make_space=True
+            )
+            await b.move_channel_x(0, round(targets[0].x, 1))
+            nxt = "move on" if i < len(stops) - 1 else "disconnect"
+            input(f"Channels should be centred above {label} A1-H1. Look from the front and "
+                  f"the side, then press Enter to {nxt} (Ctrl+C stops here). ")
     finally:
         await env.teardown()
 

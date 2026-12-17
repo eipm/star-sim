@@ -7,7 +7,8 @@ code on top is identical either way.
 
 The robot model ("STAR" or "STARLET") picks the deck. It comes from the `model`
 argument, else the `ROBOT_MODEL` environment variable (settable in `.env`), else
-STARLET. On hardware the connected robot's firmware must agree with it.
+STARLET. On hardware the connected robot's firmware must agree with it, and the
+robot must already be initialised (by Venus).
 """
 
 import os
@@ -22,6 +23,10 @@ class RobotModelMismatch(RuntimeError):
     """The connected robot is not the model the deck was built for."""
 
 
+class RobotNotInitialized(RuntimeError):
+    """The connected robot needs initialising, which this app leaves to Venus."""
+
+
 def resolve_robot_model(model: str | None = None) -> str:
     """Return the configured robot model name, normalised to upper case."""
     name = model or os.environ.get("ROBOT_MODEL") or DEFAULT_ROBOT_MODEL
@@ -29,18 +34,24 @@ def resolve_robot_model(model: str | None = None) -> str:
     return name.strip().upper()
 
 
-def _size_checked_star(model: str):
-    """A STAR backend that refuses to initialise a robot of a different size.
+def _guarded_star(model: str):
+    """A STAR backend that refuses to start on a robot it could move wrongly.
 
     `STARBackend.setup()` queries the extended configuration before it moves
-    anything, then uses the deck (e.g. its trash positions) while initialising.
-    Checking at that query is the last point where a deck mismatch costs nothing.
+    anything, so the checks run there, the last point where stopping costs
+    nothing. Two refusals:
+
+    - The firmware's instrument size differs from `model`, so the deck is wrong.
+    - The robot (or its 96-head) is not initialised, e.g. just powered on. Setup
+      would then home it, sending the 96-head to PyLabRobot's default waste
+      position, which is not where a given lab's waste is (on our STAR it was
+      ~350 mm off). Venus knows the real position, so initialise there first.
     """
     from pylabrobot.liquid_handling.backends import STARBackend
 
     expected = get_robot_model(model).firmware_slots
 
-    class SizeCheckedSTARBackend(STARBackend):
+    class GuardedSTARBackend(STARBackend):
         async def request_extended_configuration(self):
             conf = await super().request_extended_configuration()
             if conf.instrument_size_slots != expected:
@@ -50,9 +61,18 @@ def _size_checked_star(model: str):
                     "Set ROBOT_MODEL in .env to match the robot and restart. "
                     "Stopped before any movement."
                 )
+            needs_init = not await self.request_instrument_initialization_status()
+            if not needs_init and conf.left_x_drive.core_96_head_installed:
+                needs_init = not await self.request_core_96_head_initialization_status()
+            if needs_init:
+                raise RobotNotInitialized(
+                    "the robot is not initialized (was it just powered on?). "
+                    "Initialize it in Venus first, then close Venus and connect again. "
+                    "Stopped before any movement."
+                )
             return conf
 
-    return SizeCheckedSTARBackend()
+    return GuardedSTARBackend()
 
 
 def make_liquid_handler(
@@ -84,7 +104,7 @@ def make_liquid_handler(
     layout = build_deck(model)
 
     if use_hardware:
-        backend = _size_checked_star(model)
+        backend = _guarded_star(model)
     else:
         from pylabrobot.liquid_handling.backends import LiquidHandlerChatterboxBackend
 

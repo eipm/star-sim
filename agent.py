@@ -18,7 +18,9 @@ load_dotenv()
 
 import anthropic
 
+from star_sim.deck import describe_deck
 from star_sim.env import RobotEnv
+from star_sim.lab import resolve_robot_model
 from star_sim.plate_map import Compound, WellContents, mix_contents
 from star_sim.channels import ROWS, describe, parse_selector
 from star_sim.primitives import mix, transfer
@@ -163,10 +165,7 @@ Always respond in English.
 You are controlling a Hamilton STAR-family liquid-handling robot through a digital twin.
 
 DECK LAYOUT
-  source_plate  96-well deep-well plate, 12 cols x 8 rows (A-H). 2000 µL max per well.
-                Holds reagent stocks (compounds, buffer, media).
-  dest_plate    96-well deep-well plate, 12 cols x 8 rows (A-H). 2000 µL max per well.
-                Receives the experiment.
+""" + describe_deck(resolve_robot_model()) + """
   tip_rack      96 Hamilton 1000 µL filtered tips, 8 rows (A-H) x 12 columns.
                 Tips are consumed individually: a one-well transfer costs one tip,
                 a full-column transfer costs eight. Used tips are discarded and
